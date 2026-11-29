@@ -5,13 +5,22 @@ import {
   ArrowRight,
   Bell,
   Bookmark,
+  Briefcase,
   Check,
   Clock,
   Eye,
+  FileText,
+  LayoutDashboard,
+  LogOut,
   Menu,
+  PlusCircle,
   Search,
+  ShieldCheck,
   Star,
   Trash2,
+  UserCheck,
+  UserCircle,
+  Users,
   X,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -548,28 +557,20 @@ function Header({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  const links: [Page, string][] = admin
-    ? [
-        ['admin', 'Tổng quan'],
-        ['admin-users', 'Người dùng'],
-        ['admin-jobs', 'Kiểm duyệt việc'],
-        ['admin-reviews', 'Đánh giá'],
+  // NTD và Admin sử dụng thanh điều hướng dọc (VerticalWorkspaceShell)
+  if (!authPage && (employer || admin)) {
+    return null
+  }
+
+  const links: [Page, string][] = guest
+    ? [['jobs', 'Tìm việc']]
+    : [
+        ['jobs', 'Tìm việc'],
+        ['applications', 'Đơn ứng tuyển'],
+        ['saved', 'Việc đã lưu'],
+        ['profile', 'Hồ sơ'],
       ]
-    : employer
-      ? [
-          ['employer', 'Tổng quan'],
-          ['post-job', 'Đăng việc'],
-          ['candidates', 'Ứng viên'],
-          ['profile', 'Hồ sơ'],
-        ]
-      : guest
-        ? [['jobs', 'Tìm việc']]
-        : [
-            ['jobs', 'Tìm việc'],
-            ['applications', 'Đơn ứng tuyển'],
-            ['saved', 'Việc đã lưu'],
-            ['profile', 'Hồ sơ'],
-          ]
+
   return (
     <header
       className="site-header"
@@ -589,7 +590,7 @@ function Header({
         </button>
         <button
           className="wordmark"
-          onClick={() => go(employer ? 'employer' : admin ? 'admin' : 'jobs')}
+          onClick={() => go('jobs')}
           style={{ color: '#ffffff' }}
         >
           <strong style={{ color: '#ffffff' }}>shiftly</strong>
@@ -623,31 +624,17 @@ function Header({
         )}
         <div className="header-right">
           {guest ? (
-            <>
-              <button
-                className="notification"
-                onClick={() => go(page === 'login' ? 'jobs' : 'login')}
-                style={{
-                  backgroundColor: '#d7ee9b',
-                  color: '#114232',
-                  border: 'none',
-                  fontWeight: 700,
-                }}
-              >
-                {page === 'login' ? 'Tìm việc' : 'Đăng nhập'}
-              </button>
-            </>
-          ) : admin ? (
             <button
               className="notification"
-              onClick={logout}
+              onClick={() => go(page === 'login' ? 'jobs' : 'login')}
               style={{
-                backgroundColor: 'rgba(255,255,255,0.12)',
-                color: '#ffffff',
-                borderColor: 'rgba(255,255,255,0.25)',
+                backgroundColor: '#d7ee9b',
+                color: '#114232',
+                border: 'none',
+                fontWeight: 700,
               }}
             >
-              Đăng xuất
+              {page === 'login' ? 'Tìm việc' : 'Đăng nhập'}
             </button>
           ) : (
             <>
@@ -783,6 +770,554 @@ function Header({
         </div>
       </div>
     </header>
+  )
+}
+
+function VerticalWorkspaceShell({
+  auth,
+  page,
+  go,
+  logout,
+  userName,
+  userEmail,
+  notifications,
+  onSelectNotification,
+  onMarkAllRead,
+  children,
+}: {
+  auth: 'employer' | 'admin'
+  page: Page
+  go: (p: Page) => void
+  logout: () => void
+  userName: string
+  userEmail?: string
+  notifications: NotificationRow[]
+  onSelectNotification: (notif: NotificationRow) => Promise<void> | void
+  onMarkAllRead: () => Promise<void> | void
+  children: React.ReactNode
+}) {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [notifOpen, setNotifOpen] = useState(false)
+  const notifRef = useRef<HTMLDivElement | null>(null)
+
+  const unreadCount = notifications.filter((n) => !n.read).length
+  const isEmployer = auth === 'employer'
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [])
+
+  const navItems: Array<{
+    id: Page
+    label: string
+    icon: React.ReactNode
+    badge?: number
+  }> = isEmployer
+    ? [
+        { id: 'employer', label: 'Tổng quan', icon: <LayoutDashboard size={17} /> },
+        { id: 'post-job', label: 'Đăng việc mới', icon: <PlusCircle size={17} /> },
+        { id: 'candidates', label: 'Ứng viên & Đánh giá', icon: <UserCheck size={17} /> },
+        { id: 'profile', label: 'Hồ sơ đơn vị', icon: <UserCircle size={17} /> },
+      ]
+    : [
+        { id: 'admin', label: 'Tổng quan', icon: <LayoutDashboard size={17} /> },
+        { id: 'admin-users', label: 'Người dùng', icon: <Users size={17} /> },
+        { id: 'admin-jobs', label: 'Quản lý việc làm', icon: <Briefcase size={17} /> },
+        { id: 'admin-reviews', label: 'Quản lý đánh giá', icon: <FileText size={17} /> },
+      ]
+
+  const currentNavLabel =
+    navItems.find((item) => item.id === page)?.label ||
+    (isEmployer ? 'Không gian Nhà tuyển dụng' : 'Quản trị hệ thống')
+
+  const initials = (userName || (isEmployer ? 'NT' : 'AD'))
+    .trim()
+    .split(/\s+/)
+    .slice(-2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('')
+
+  return (
+    <div
+      className="vertical-workspace"
+      style={{
+        display: 'flex',
+        minHeight: '100vh',
+        backgroundColor: '#f3f6f4',
+        color: '#141715',
+      }}
+    >
+      {/* Mobile backdrop */}
+      {mobileNavOpen && (
+        <div
+          onClick={() => setMobileNavOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(10, 25, 19, 0.45)',
+            zIndex: 45,
+          }}
+        />
+      )}
+
+      {/* Vertical Sidebar */}
+      <aside
+        className={`vertical-sidebar ${mobileNavOpen ? 'open' : ''}`}
+        style={{
+          width: '264px',
+          flexShrink: 0,
+          backgroundColor: '#114232',
+          color: '#e6eee9',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          position: 'sticky',
+          top: 0,
+          height: '100vh',
+          borderRight: '1px solid rgba(255, 255, 255, 0.1)',
+          zIndex: 50,
+        }}
+      >
+        <div>
+          {/* Brand Header inside Vertical Sidebar */}
+          <div
+            style={{
+              padding: '20px 18px 16px',
+              borderBottom: '1px solid rgba(255, 255, 255, 0.12)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                go(isEmployer ? 'employer' : 'admin')
+                setMobileNavOpen(false)
+              }}
+              style={{
+                background: 'none',
+                border: 0,
+                padding: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '10px',
+                  backgroundColor: '#d7ee9b',
+                  color: '#114232',
+                  display: 'grid',
+                  placeItems: 'center',
+                  fontWeight: 800,
+                }}
+              >
+                {isEmployer ? <Briefcase size={18} /> : <ShieldCheck size={18} />}
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: '18px',
+                    fontWeight: 800,
+                    color: '#ffffff',
+                    lineHeight: 1.1,
+                    letterSpacing: '-0.02em',
+                  }}
+                >
+                  shiftly<span style={{ color: '#d7ee9b', fontSize: '12px', marginLeft: '4px' }}>SV</span>
+                </div>
+                <div
+                  style={{
+                    fontSize: '11px',
+                    color: '#b8cec3',
+                    marginTop: '3px',
+                    fontWeight: 500,
+                  }}
+                >
+                  {isEmployer ? 'Cổng Nhà tuyển dụng' : 'Bảng điều khiển Admin'}
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="mobile-close-sidebar"
+              aria-label="Đóng menu"
+              onClick={() => setMobileNavOpen(false)}
+              style={{
+                display: 'none',
+                background: 'rgba(255,255,255,0.1)',
+                border: 0,
+                color: '#ffffff',
+                borderRadius: '8px',
+                padding: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          {/* Vertical Menu List */}
+          <div style={{ padding: '16px 12px' }}>
+            <div
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                color: '#95b4a5',
+                padding: '0 10px 8px',
+                textTransform: 'uppercase',
+              }}
+            >
+              {isEmployer ? 'Quản lý tuyển dụng' : 'Quản trị hệ thống'}
+            </div>
+
+            <nav
+              aria-label="Điều hướng dọc"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}
+            >
+              {navItems.map((item) => {
+                const active = page === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      go(item.id)
+                      setMobileNavOpen(false)
+                    }}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      padding: '11px 14px',
+                      borderRadius: '10px',
+                      border: 0,
+                      backgroundColor: active ? '#d7ee9b' : 'transparent',
+                      color: active ? '#114232' : '#e6eee9',
+                      fontWeight: active ? 700 : 500,
+                      fontSize: '14px',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </nav>
+          </div>
+        </div>
+
+        {/* Bottom User Card & Logout inside Vertical Sidebar */}
+        <div
+          style={{
+            padding: '14px',
+            borderTop: '1px solid rgba(255, 255, 255, 0.12)',
+            backgroundColor: 'rgba(0, 0, 0, 0.12)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              marginBottom: '12px',
+            }}
+          >
+            <div
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: '999px',
+                backgroundColor: '#1f624b',
+                color: '#d7ee9b',
+                display: 'grid',
+                placeItems: 'center',
+                fontWeight: 700,
+                fontSize: '13px',
+                flexShrink: 0,
+              }}
+            >
+              {initials}
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  fontSize: '13.5px',
+                  fontWeight: 700,
+                  color: '#ffffff',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {userName || (isEmployer ? 'Nhà tuyển dụng' : 'Quản trị viên')}
+              </div>
+              <div
+                style={{
+                  fontSize: '11.5px',
+                  color: '#b8cec3',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {userEmail || (isEmployer ? 'Tài khoản NTD' : 'Quản trị viên')}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={logout}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              padding: '9px 12px',
+              borderRadius: '8px',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              color: '#ffffff',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <LogOut size={15} />
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Column */}
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
+        {/* Compact Top Bar for Workspace */}
+        <div
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 30,
+            backgroundColor: '#ffffff',
+            borderBottom: '1px solid #e1e8e4',
+            padding: '12px 24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              type="button"
+              className="mobile-open-sidebar"
+              aria-label="Mở menu điều hướng"
+              onClick={() => setMobileNavOpen(true)}
+              style={{
+                display: 'none',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '36px',
+                height: '36px',
+                borderRadius: '8px',
+                border: '1px solid #d5ddd8',
+                backgroundColor: '#f6f8f6',
+                color: '#114232',
+                cursor: 'pointer',
+              }}
+            >
+              <Menu size={18} />
+            </button>
+
+            <div>
+              <div style={{ fontSize: '11.5px', color: '#6b7972', fontWeight: 600 }}>
+                {isEmployer ? 'Nhà tuyển dụng' : 'Quản trị'} /{' '}
+                <span style={{ color: '#114232' }}>{currentNavLabel}</span>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {isEmployer && (
+              <div ref={notifRef} style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((prev) => !prev)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '7px 12px',
+                    borderRadius: '999px',
+                    border: unreadCount > 0 ? '1px solid #114232' : '1px solid #d5ddd8',
+                    backgroundColor: unreadCount > 0 ? '#eff6f1' : '#ffffff',
+                    color: '#114232',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Bell size={14} />
+                  <span>Thông báo · {unreadCount}</span>
+                </button>
+
+                {notifOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      right: 0,
+                      top: 'calc(100% + 8px)',
+                      width: 'min(360px, 90vw)',
+                      background: '#ffffff',
+                      border: '1px solid #d9e0dc',
+                      borderRadius: '10px',
+                      boxShadow: '0 14px 32px rgba(17, 66, 50, 0.14)',
+                      zIndex: 60,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '10px 14px',
+                        borderBottom: '1px solid #e7ece9',
+                        background: '#f6f8f6',
+                      }}
+                    >
+                      <strong style={{ fontSize: '13.5px', color: '#141715' }}>
+                        Thông báo ({unreadCount} chưa đọc)
+                      </strong>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          className="text-link"
+                          style={{ padding: 0, fontSize: '12px' }}
+                          onClick={() => void onMarkAllRead()}
+                        >
+                          Đánh dấu tất cả đã đọc
+                        </button>
+                      )}
+                    </div>
+                    <div style={{ maxHeight: '320px', overflowY: 'auto' }}>
+                      {!notifications.length ? (
+                        <div style={{ padding: '16px 14px', fontSize: '13px', color: '#5c6660' }}>
+                          Chưa có thông báo nào.
+                        </div>
+                      ) : (
+                        notifications.map((notif) => (
+                          <button
+                            key={notif.id}
+                            type="button"
+                            onClick={() => {
+                              setNotifOpen(false)
+                              void onSelectNotification(notif)
+                            }}
+                            style={{
+                              display: 'block',
+                              width: '100%',
+                              textAlign: 'left',
+                              padding: '11px 14px',
+                              border: 0,
+                              borderBottom: '1px solid #eef2ef',
+                              background: notif.read ? '#ffffff' : '#eff6f1',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                gap: '8px',
+                                marginBottom: '3px',
+                              }}
+                            >
+                              <strong style={{ fontSize: '13px', color: '#114232' }}>
+                                {!notif.read && '● '}
+                                {notif.title}
+                              </strong>
+                              <small style={{ color: '#6b7570' }}>{notif.date}</small>
+                            </div>
+                            <p style={{ margin: 0, fontSize: '12.5px', color: '#3b433f' }}>
+                              {notif.message}
+                            </p>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Workspace Page Body */}
+        <div
+          className="vertical-workspace-body"
+          style={{
+            flex: 1,
+            width: '100%',
+            maxWidth: '1200px',
+            margin: '0 auto',
+            padding: '0 24px 32px',
+          }}
+        >
+          {children}
+        </div>
+      </div>
+
+      <style jsx>{`
+        @media (max-width: 900px) {
+          .vertical-sidebar {
+            position: fixed !important;
+            left: -270px;
+            transition: left 0.2s ease;
+          }
+          .vertical-sidebar.open {
+            left: 0;
+          }
+          .mobile-open-sidebar,
+          .mobile-close-sidebar {
+            display: inline-flex !important;
+          }
+        }
+      `}</style>
+    </div>
   )
 }
 
@@ -5087,24 +5622,87 @@ function Admin({
   initialUsers,
   initialJobs,
   initialReviews,
+  allJobs = [],
   refreshJobs,
 }: {
   section: Page
   initialUsers: AdminUserRow[]
   initialJobs: AdminJobRow[]
   initialReviews: AdminReviewRow[]
+  allJobs?: Job[]
   refreshJobs: () => Promise<unknown> | void
 }) {
   const [search, setSearch] = useState('')
+  const [jobSearch, setJobSearch] = useState('')
+  const [jobFilter, setJobFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all')
   const [inviteOpen, setInviteOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [userList, setUserList] = useState(initialUsers)
   const [pendingJobs, setPendingJobs] = useState(initialJobs)
+  const [managedJobs, setManagedJobs] = useState<AdminJobRow[]>(() => {
+    const byId = new Map<string, AdminJobRow>()
+    for (const j of allJobs) {
+      byId.set(j.id, {
+        id: j.id,
+        title: j.title,
+        company: j.company,
+        pay: j.pay,
+        hourlyRate: j.hourlyRate,
+        place: j.place,
+        schedule: j.schedule,
+        category: j.category,
+        posted: j.posted,
+        createdAt: j.createdAt,
+        description: j.description,
+        status: 'approved',
+      })
+    }
+    for (const pj of initialJobs) {
+      byId.set(pj.id, { ...byId.get(pj.id), ...pj, status: pj.status || 'pending' })
+    }
+    return Array.from(byId.values())
+  })
   const [reviews, setReviews] = useState(initialReviews)
   const [inspectedJob, setInspectedJob] = useState<AdminJobRow | null>(null)
 
   useEffect(() => setUserList(initialUsers), [initialUsers])
   useEffect(() => setPendingJobs(initialJobs), [initialJobs])
+  useEffect(() => {
+    setManagedJobs((prev) => {
+      const prevMap = new Map(prev.map((item) => [item.id, item]))
+      const byId = new Map<string, AdminJobRow>()
+      for (const j of allJobs) {
+        const existing = prevMap.get(j.id)
+        byId.set(j.id, {
+          ...existing,
+          id: j.id,
+          title: j.title,
+          company: j.company,
+          pay: j.pay,
+          hourlyRate: j.hourlyRate,
+          place: j.place,
+          schedule: j.schedule,
+          category: j.category,
+          posted: j.posted,
+          createdAt: j.createdAt,
+          description: j.description,
+          status:
+            existing?.status && ['pending', 'approved', 'rejected'].includes(existing.status)
+              ? existing.status
+              : 'approved',
+        })
+      }
+      for (const pj of initialJobs) {
+        const existing = byId.get(pj.id) || prevMap.get(pj.id)
+        byId.set(pj.id, {
+          ...existing,
+          ...pj,
+          status: pj.status || existing?.status || 'pending',
+        })
+      }
+      return Array.from(byId.values())
+    })
+  }, [allJobs, initialJobs])
   useEffect(() => setReviews(initialReviews), [initialReviews])
 
   const users = userList.filter((u) =>
@@ -5122,8 +5720,11 @@ function Admin({
       return
     }
     setPendingJobs((current) => current.filter((item) => item.id !== jobId))
+    setManagedJobs((current) =>
+      current.map((item) => (item.id === jobId ? { ...item, status } : item)),
+    )
     if (inspectedJob?.id === jobId) {
-      setInspectedJob(null)
+      setInspectedJob((curr) => (curr ? { ...curr, status } : null))
     }
     flash(
       status === 'approved'
@@ -5132,6 +5733,48 @@ function Admin({
     )
     await refreshJobs()
   }
+
+  const handleDeleteJob = async (jobId: string) => {
+    const result = await moderateJobAction({ jobId, status: 'rejected' })
+    if (!result.ok) {
+      flash(result.error)
+      return
+    }
+    setManagedJobs((current) => current.filter((item) => item.id !== jobId))
+    setPendingJobs((current) => current.filter((item) => item.id !== jobId))
+    if (inspectedJob?.id === jobId) {
+      setInspectedJob(null)
+    }
+    flash('Đã gỡ/xóa tin tuyển dụng khỏi hệ thống.')
+    await refreshJobs()
+  }
+
+  const filteredManagedJobs = useMemo(() => {
+    const q = jobSearch.trim().toLowerCase()
+    return managedJobs.filter((job) => {
+      const normalizedStatus = (job.status || '').toLowerCase()
+      const matchesTab =
+        jobFilter === 'all' ||
+        (jobFilter === 'pending' &&
+          (normalizedStatus === 'pending' || normalizedStatus.includes('chờ'))) ||
+        (jobFilter === 'approved' &&
+          (normalizedStatus === 'approved' ||
+            normalizedStatus === 'recruiting' ||
+            normalizedStatus === 'filled' ||
+            normalizedStatus === 'completed' ||
+            normalizedStatus.includes('duyệt'))) ||
+        (jobFilter === 'rejected' &&
+          (normalizedStatus === 'rejected' ||
+            normalizedStatus === 'paused' ||
+            normalizedStatus.includes('từ chối')))
+      const matchesText =
+        !q ||
+        `${job.title} ${job.company} ${job.category || ''} ${job.place || ''}`
+          .toLowerCase()
+          .includes(q)
+      return matchesTab && matchesText
+    })
+  }, [managedJobs, jobFilter, jobSearch])
 
   const peoplePanel = (
     <section className="white-card people-card">
@@ -5246,74 +5889,206 @@ function Admin({
   )
 
   const moderationPanel = (
-    <section className="white-card admin-workspace-card">
-      <div className="card-heading">
-        <div>
-          <h2>Kiểm duyệt việc làm</h2>
-          <p>{pendingJobs.length} tin đang chờ xử lý</p>
-        </div>
-      </div>
-
-      {inspectedJob && (
-        <div className="white-card" style={{ marginBottom: '1rem', border: '1px solid #d1d5db' }}>
-          <div className="card-heading">
-            <div>
-              <small>{inspectedJob.company}</small>
-              <h3>Chi tiết tin: {inspectedJob.title}</h3>
-            </div>
-            <button onClick={() => setInspectedJob(null)}>Đóng xem trước</button>
-          </div>
-          <p>
-            <strong>Mức lương:</strong> {inspectedJob.pay} · <strong>Ngành nghề:</strong>{' '}
-            {inspectedJob.category || 'Đa ngành nghề'} · <strong>Địa điểm:</strong>{' '}
-            {inspectedJob.place || 'Việt Nam'}
-          </p>
-          <p>
-            <strong>Lịch làm việc:</strong> {inspectedJob.schedule || 'Linh hoạt'}
-          </p>
-          <p>
-            <strong>Mô tả công việc:</strong>{' '}
-            {inspectedJob.description || 'Chưa cung cấp mô tả chi tiết.'}
-          </p>
-          <p>
-            <strong>Yêu cầu ứng viên:</strong>{' '}
-            {inspectedJob.requirements || 'Chưa cung cấp yêu cầu cụ thể.'}
-          </p>
-          <div className="moderation-actions">
-            <button onClick={() => void handleDecision(inspectedJob.id, 'rejected')}>Từ chối</button>
-            <button onClick={() => void handleDecision(inspectedJob.id, 'approved')}>Duyệt tin</button>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <section className="white-card admin-workspace-card">
+        <div className="card-heading">
+          <div>
+            <h2>Kiểm duyệt việc làm</h2>
+            <p>{pendingJobs.length} tin đang chờ xử lý</p>
           </div>
         </div>
-      )}
 
-      {!pendingJobs.length ? (
-        <div className="empty-result">
-          Hiện không có tin tuyển dụng nào đang chờ kiểm duyệt.
-        </div>
-      ) : (
-        <div className="admin-job-list">
-          {pendingJobs.map((job) => (
-            <article key={job.id}>
+        {inspectedJob && (
+          <div className="white-card" style={{ marginBottom: '1rem', border: '1px solid #d1d5db' }}>
+            <div className="card-heading">
               <div>
-                <span>{job.company}</span>
-                <h3>{job.title}</h3>
-                <p>
-                  {job.pay} · {job.category || 'Đa ngành nghề'} · {job.place || 'Việt Nam'}
-                </p>
+                <small>{inspectedJob.company}</small>
+                <h3>Chi tiết tin: {inspectedJob.title}</h3>
               </div>
-              <span className="status review">{job.status}</span>
-              <div className="moderation-actions">
-                <button onClick={() => setInspectedJob(job)}>
-                  <Eye size={14} /> Xem chi tiết
-                </button>
-                <button onClick={() => void handleDecision(job.id, 'rejected')}>Từ chối</button>
-                <button onClick={() => void handleDecision(job.id, 'approved')}>Duyệt tin</button>
-              </div>
-            </article>
-          ))}
+              <button onClick={() => setInspectedJob(null)}>Đóng xem trước</button>
+            </div>
+            <p>
+              <strong>Mức lương:</strong> {inspectedJob.pay} · <strong>Ngành nghề:</strong>{' '}
+              {inspectedJob.category || 'Đa ngành nghề'} · <strong>Địa điểm:</strong>{' '}
+              {inspectedJob.place || 'Việt Nam'}
+            </p>
+            <p>
+              <strong>Lịch làm việc:</strong> {inspectedJob.schedule || 'Linh hoạt'}
+            </p>
+            <p>
+              <strong>Mô tả công việc:</strong>{' '}
+              {inspectedJob.description || 'Chưa cung cấp mô tả chi tiết.'}
+            </p>
+            <p>
+              <strong>Yêu cầu ứng viên:</strong>{' '}
+              {inspectedJob.requirements || 'Chưa cung cấp yêu cầu cụ thể.'}
+            </p>
+            <div className="moderation-actions">
+              <button onClick={() => void handleDecision(inspectedJob.id, 'rejected')}>
+                Từ chối
+              </button>
+              <button onClick={() => void handleDecision(inspectedJob.id, 'approved')}>
+                Duyệt tin
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!pendingJobs.length ? (
+          <div className="empty-result">
+            Hiện không có tin tuyển dụng nào đang chờ kiểm duyệt.
+          </div>
+        ) : (
+          <div className="admin-job-list">
+            {pendingJobs.map((job) => (
+              <article key={job.id}>
+                <div>
+                  <span>{job.company}</span>
+                  <h3>{job.title}</h3>
+                  <p>
+                    {job.pay} · {job.category || 'Đa ngành nghề'} · {job.place || 'Việt Nam'}
+                  </p>
+                </div>
+                <span className="status review">{job.status}</span>
+                <div className="moderation-actions">
+                  <button onClick={() => setInspectedJob(job)}>
+                    <Eye size={14} /> Xem chi tiết
+                  </button>
+                  <button onClick={() => void handleDecision(job.id, 'rejected')}>Từ chối</button>
+                  <button onClick={() => void handleDecision(job.id, 'approved')}>Duyệt tin</button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="white-card admin-workspace-card">
+        <div className="card-heading">
+          <div>
+            <h2>Quản lý việc làm</h2>
+            <p>
+              Quản lý toàn bộ {managedJobs.length} tin tuyển dụng trên hệ thống
+            </p>
+          </div>
+          <button type="button" onClick={() => void refreshJobs()}>
+            Làm mới danh sách
+          </button>
         </div>
-      )}
-    </section>
+
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            marginBottom: '12px',
+          }}
+        >
+          <div className="candidate-filters" style={{ margin: 0, flexWrap: 'wrap', gap: '8px' }}>
+            <button
+              type="button"
+              className={jobFilter === 'all' ? 'active' : ''}
+              onClick={() => setJobFilter('all')}
+            >
+              Tất cả · {managedJobs.length}
+            </button>
+            <button
+              type="button"
+              className={jobFilter === 'pending' ? 'active' : ''}
+              onClick={() => setJobFilter('pending')}
+            >
+              Chờ duyệt · {pendingJobs.length}
+            </button>
+            <button
+              type="button"
+              className={jobFilter === 'approved' ? 'active' : ''}
+              onClick={() => setJobFilter('approved')}
+            >
+              Đã duyệt
+            </button>
+            <button
+              type="button"
+              className={jobFilter === 'rejected' ? 'active' : ''}
+              onClick={() => setJobFilter('rejected')}
+            >
+              Đã ẩn / Từ chối
+            </button>
+          </div>
+
+          <input
+            value={jobSearch}
+            onChange={(e) => setJobSearch(e.target.value)}
+            placeholder="Tìm tên việc, doanh nghiệp, khu vực..."
+            style={{ minWidth: '240px', maxWidth: '340px', flex: '1 1 220px' }}
+          />
+        </div>
+
+        {!filteredManagedJobs.length ? (
+          <div className="empty-result">
+            Không có tin việc làm nào phù hợp với bộ lọc hiện tại.
+          </div>
+        ) : (
+          <div className="admin-job-list">
+            {filteredManagedJobs.map((job) => {
+              const st = (job.status || '').toLowerCase()
+              const isPending = st === 'pending' || st.includes('chờ')
+              const isRejected = st === 'rejected' || st === 'paused' || st.includes('từ chối')
+              const statusBadgeLabel = isPending
+                ? 'Chờ duyệt'
+                : isRejected
+                  ? 'Đã ẩn / Từ chối'
+                  : 'Đã duyệt'
+              const statusBadgeClass = isPending ? 'review' : isRejected ? 'declined' : 'hired'
+
+              return (
+                <article key={job.id}>
+                  <div>
+                    <span>
+                      {job.company} · {job.category || 'Đa ngành nghề'}
+                    </span>
+                    <h3>{job.title}</h3>
+                    <p>
+                      {job.pay} · {job.place || 'Việt Nam'}
+                      {job.schedule ? ` · ${job.schedule}` : ''}
+                    </p>
+                  </div>
+                  <span className={`status ${statusBadgeClass}`}>{statusBadgeLabel}</span>
+                  <div className="moderation-actions">
+                    <button onClick={() => setInspectedJob(job)}>
+                      <Eye size={14} /> Chi tiết
+                    </button>
+                    {!isPending && (
+                      <button
+                        onClick={() =>
+                          void handleDecision(job.id, isRejected ? 'approved' : 'rejected')
+                        }
+                      >
+                        {isRejected ? 'Duyệt lại' : 'Ẩn tin'}
+                      </button>
+                    )}
+                    {isPending && (
+                      <>
+                        <button onClick={() => void handleDecision(job.id, 'rejected')}>
+                          Từ chối
+                        </button>
+                        <button onClick={() => void handleDecision(job.id, 'approved')}>
+                          Duyệt tin
+                        </button>
+                      </>
+                    )}
+                    <button onClick={() => void handleDeleteJob(job.id)}>
+                      <Trash2 size={14} /> Gỡ tin
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </section>
+    </div>
   )
 
   const reviewsPanel = (
@@ -5405,15 +6180,15 @@ function Admin({
   const titles: Record<string, [string, string]> = {
     admin: [
       'Nền tảng lành mạnh bắt đầu từ đây.',
-      'Theo dõi hoạt động, quản lý quyền truy cập và giữ mọi cơ hội đáng tin cậy.',
+      'Theo dõi hoạt động, quản lý việc làm & quyền truy cập và giữ mọi cơ hội đáng tin cậy.',
     ],
     'admin-users': [
       'Quản lý người dùng và quyền truy cập.',
       'Tìm kiếm, phân vai trò và kiểm soát trạng thái tài khoản.',
     ],
     'admin-jobs': [
-      'Giữ cơ hội việc làm đáng tin cậy.',
-      'Xem chi tiết, duyệt nội dung hoặc từ chối tin tuyển dụng trước khi xuất bản.',
+      'Quản lý & kiểm duyệt việc làm.',
+      'Theo dõi toàn bộ tin tuyển dụng, xem chi tiết, duyệt/ẩn hoặc gỡ tin trên hệ thống.',
     ],
     'admin-reviews': [
       'Duy trì cộng đồng công bằng.',
@@ -5437,7 +6212,7 @@ function Admin({
             String(userList.filter((user) => user.active).length),
             'Sinh viên, nhà tuyển dụng và quản trị',
           ],
-          ['Việc chờ duyệt', String(pendingJobs.length), 'Đang chờ kiểm duyệt'],
+          ['Tổng việc làm', String(managedJobs.length), `${pendingJobs.length} tin chờ duyệt`],
           [
             'Đánh giá chờ duyệt',
             String(reviews.filter((r) => r.status === 'Chờ duyệt').length),
@@ -5456,8 +6231,10 @@ function Admin({
         <div className="admin-grid">
           {peoplePanel}
           <aside className="white-card moderation">
-            <h2>Cần bạn xử lý</h2>
-            <p>{pendingJobs.length} việc đang chờ duyệt</p>
+            <h2>Quản lý việc làm · Cần xử lý</h2>
+            <p>
+              {pendingJobs.length} việc chờ duyệt · {managedJobs.length} tổng tin
+            </p>
             {pendingJobs.slice(0, 2).map((job) => (
               <div key={job.id}>
                 <h3>{job.title}</h3>
@@ -5483,7 +6260,7 @@ function Admin({
                 [
                   'Quản trị viên',
                   String(userList.filter((user) => user.role === 'admin').length),
-                  'Quản lý người dùng và kiểm duyệt',
+                  'Quản lý người dùng, việc làm & đánh giá',
                 ],
               ].map(([r, n, c]) => (
                 <article key={r}>
@@ -5497,7 +6274,7 @@ function Admin({
           <aside className="recent-card">
             <h2>Hoạt động gần đây</h2>
             <h3>Một nơi làm việc đáng tin cậy.</h3>
-            <p>Dữ liệu người dùng, kiểm duyệt việc và đánh giá được cập nhật liên tục.</p>
+            <p>Dữ liệu người dùng, quản lý việc làm và đánh giá được cập nhật liên tục.</p>
             <button onClick={() => void refreshJobs()}>Làm mới hoạt động →</button>
           </aside>
         </div>
@@ -6263,17 +7040,16 @@ export default function App({
     ? applications.find((item) => item.id === viewingApplication.id) ?? viewingApplication
     : null
 
-  return (
-    <div className="app">
-      <Header
-        page={page}
-        auth={auth}
-        go={go}
-        logout={logout}
-        notifications={notifications}
-        onSelectNotification={handleSelectNotification}
-        onMarkAllRead={handleMarkAllNotificationsRead}
-      />
+  const isAuthPage =
+    page === 'signup' ||
+    page === 'login' ||
+    page === 'verify-email' ||
+    page === 'forgot-password'
+
+  const useVerticalShell = !isAuthPage && (auth === 'employer' || auth === 'admin')
+
+  const pageBody = (
+    <>
       {page === 'jobs' && (
         <FindJobs
           jobs={jobs}
@@ -6440,13 +7216,44 @@ export default function App({
           initialUsers={adminUsers}
           initialJobs={adminJobs}
           initialReviews={adminReviews}
+          allJobs={jobs}
           refreshJobs={() => syncDataFromSession()}
         />
       )}
-      {page !== 'signup' &&
-        page !== 'login' &&
-        page !== 'verify-email' &&
-        page !== 'forgot-password' && <Footer go={go} />}
+    </>
+  )
+
+  return (
+    <div className="app">
+      <Header
+        page={page}
+        auth={auth}
+        go={go}
+        logout={logout}
+        notifications={notifications}
+        onSelectNotification={handleSelectNotification}
+        onMarkAllRead={handleMarkAllNotificationsRead}
+      />
+
+      {useVerticalShell ? (
+        <VerticalWorkspaceShell
+          auth={auth as 'employer' | 'admin'}
+          page={page}
+          go={go}
+          logout={logout}
+          userName={userName}
+          userEmail={profileData.email}
+          notifications={notifications}
+          onSelectNotification={handleSelectNotification}
+          onMarkAllRead={handleMarkAllNotificationsRead}
+        >
+          {pageBody}
+        </VerticalWorkspaceShell>
+      ) : (
+        pageBody
+      )}
+
+      {!isAuthPage && !useVerticalShell && <Footer go={go} />}
     </div>
   )
 }

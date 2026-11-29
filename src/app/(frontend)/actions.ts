@@ -142,11 +142,11 @@ endstream endobj
 xref
 0 6
 0000000000 65535 f 
-0000000009 0000 n 
-0000000058 0000 n 
-0000000115 0000 n 
-0000000241 0000 n 
-0000000461 0000 n 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000461 00000 n 
 trailer << /Size 6 /Root 1 0 R >>
 startxref
 531
@@ -171,7 +171,7 @@ function mapUserRowToProfile(row: Record<string, any>): UserProfileData {
     defaultCvName,
     defaultCvUrl,
     companyName: row.company_name || '',
-    companyArea: row.company_area || 'Quận 1',
+    companyArea: row.company_area || 'TP. Hồ Chí Minh',
     companyAddress: row.company_address || '',
     companyDescription: row.company_description || '',
     isProfileCompleted: Boolean(row.is_profile_completed),
@@ -209,7 +209,7 @@ async function getCurrentSessionUser(): Promise<UserProfileData> {
     defaultCvName: '',
     defaultCvUrl: '',
     companyName: '',
-    companyArea: 'Quận 1',
+    companyArea: 'TP. Hồ Chí Minh',
     companyAddress: '',
     companyDescription: '',
     isProfileCompleted: false,
@@ -751,7 +751,7 @@ export async function signupAction(input: {
       )
       VALUES (
         ${newUserId}, ${emailLower}, ${input.password}, ${role}, ${displayName}, ${companyNameValue},
-        'Quận 1', FALSE, FALSE, TRUE
+        'TP. Hồ Chí Minh', FALSE, FALSE, TRUE
       )
     `;
   }
@@ -964,10 +964,24 @@ export async function applyToJobAction(input: {
   cvId?: string;
   cvName?: string;
   cvUrl?: string;
-}): Promise<ActionResult> {
+}): Promise<ActionResult<{ id: string }>> {
   try {
     const currentUser = await getCurrentSessionUser();
     const studentEmail = currentUser.email.toLowerCase();
+
+    const existingApps = await sql`
+      SELECT id FROM applications
+      WHERE job_id = ${input.jobId}
+        AND LOWER(student_email) = ${studentEmail}
+        AND status IN ('pending', 'hired')
+      LIMIT 1
+    `;
+    if (existingApps.length > 0) {
+      return {
+        ok: false,
+        error: 'Bạn đã nộp đơn cho công việc này rồi. Hãy theo dõi tại mục Đơn ứng tuyển.',
+      };
+    }
 
     const resolvedCvName = input.cvName || currentUser.defaultCvName || '';
     const resolvedCvUrl = input.cvUrl || currentUser.defaultCvUrl || '';
@@ -1017,7 +1031,7 @@ export async function applyToJobAction(input: {
       targetPage: 'candidates',
     });
 
-    return { ok: true };
+    return { ok: true, data: { id: appId } };
   } catch (err) {
     console.error('[SHIFTLY APPLY JOB ERROR]', err);
     return {
@@ -1154,6 +1168,10 @@ export async function createReviewAction(input: {
 
 export async function createJobAction(input: any): Promise<ActionResult<{ id: string }>> {
   const currentUser = await getCurrentSessionUser();
+  if (currentUser.role !== 'employer' && currentUser.role !== 'admin') {
+    return { ok: false, error: 'Chỉ nhà tuyển dụng mới có thể đăng tin tuyển dụng.' };
+  }
+
   const creatorEmail = currentUser.email.toLowerCase();
 
   const userRows = await sql`
@@ -1241,6 +1259,10 @@ export async function updateEmployerJobStatusAction(input: {
   status: 'recruiting' | 'paused';
 }): Promise<ActionResult> {
   const currentUser = await getCurrentSessionUser();
+  if (currentUser.role !== 'employer' && currentUser.role !== 'admin') {
+    return { ok: false, error: 'Bạn không có quyền cập nhật tin tuyển dụng này.' };
+  }
+
   const updated = await sql`
     UPDATE jobs
     SET status = ${input.status}, updated_at = CURRENT_TIMESTAMP
@@ -1268,6 +1290,11 @@ export async function updateApplicationStatusAction(input: {
   applicationId: string;
   status: 'hired' | 'rejected' | 'completed';
 }): Promise<ActionResult> {
+  const currentUser = await getCurrentSessionUser();
+  if (currentUser.role !== 'employer' && currentUser.role !== 'admin') {
+    return { ok: false, error: 'Bạn không có quyền cập nhật trạng thái ứng viên.' };
+  }
+
   const appRows = await sql`
     UPDATE applications
     SET status = ${input.status}, updated_at = CURRENT_TIMESTAMP
@@ -1316,6 +1343,11 @@ export async function moderateJobAction(input: {
   jobId: string;
   status: 'approved' | 'rejected';
 }): Promise<ActionResult> {
+  const currentUser = await getCurrentSessionUser();
+  if (currentUser.role !== 'admin') {
+    return { ok: false, error: 'Chỉ quản trị viên mới có quyền duyệt hoặc ẩn tin tuyển dụng.' };
+  }
+
   const updated = await sql`
     UPDATE jobs
     SET moderation_status = ${input.status}, updated_at = CURRENT_TIMESTAMP
@@ -1329,11 +1361,39 @@ export async function moderateJobAction(input: {
       title:
         input.status === 'approved'
           ? 'Tin tuyển dụng đã được duyệt'
-          : 'Tin tuyển dụng bị từ chối',
+          : 'Tin tuyển dụng bị từ chối / tạm ẩn',
       message:
         input.status === 'approved'
           ? `Tin "${job.title}" đã được duyệt và hiển thị công khai cho sinh viên ứng tuyển.`
-          : `Tin "${job.title}" không đạt yêu cầu kiểm duyệt. Vui lòng kiểm tra lại nội dung.`,
+          : `Tin "${job.title}" đã bị từ chối hoặc tạm ẩn khỏi danh sách việc làm. Vui lòng kiểm tra lại nội dung.`,
+      targetPage: 'employer',
+    });
+  }
+
+  return { ok: true };
+}
+
+export async function deleteJobAction(jobId: string): Promise<ActionResult> {
+  const currentUser = await getCurrentSessionUser();
+  if (currentUser.role !== 'admin') {
+    return { ok: false, error: 'Chỉ quản trị viên mới có quyền gỡ bỏ tin tuyển dụng.' };
+  }
+  if (!jobId) {
+    return { ok: false, error: 'Thiếu mã tin tuyển dụng.' };
+  }
+
+  const jobRows = await sql`
+    SELECT employer_email, company, title FROM jobs WHERE id = ${jobId} LIMIT 1
+  `;
+
+  await sql`DELETE FROM saved_jobs WHERE job_id = ${jobId}`;
+  await sql`DELETE FROM jobs WHERE id = ${jobId}`;
+
+  if (jobRows.length > 0) {
+    const job = jobRows[0];
+    await pushNotificationToEmployers(job.employer_email, job.company, {
+      title: 'Tin tuyển dụng đã bị gỡ bỏ',
+      message: `Tin "${job.title}" đã bị quản trị viên gỡ khỏi hệ thống.`,
       targetPage: 'employer',
     });
   }
@@ -1347,6 +1407,10 @@ export async function updateUserAction(input: {
   accountStatus?: 'active' | 'suspended';
   active?: boolean;
 }): Promise<ActionResult> {
+  const currentUser = await getCurrentSessionUser();
+  if (currentUser.role !== 'admin') {
+    return { ok: false, error: 'Chỉ quản trị viên mới có quyền cập nhật người dùng.' };
+  }
   if (!input?.userId) return { ok: false, error: 'Thiếu mã người dùng.' };
 
   if (input.role) {
@@ -1375,8 +1439,47 @@ export async function updateUserAction(input: {
   return { ok: true };
 }
 
-export async function createAdminAction(input: any): Promise<ActionResult<{ id: string }>> {
-  return { ok: true, data: { id: 'admin-id' } };
+export async function createAdminAction(input: {
+  email: string;
+  password: string;
+  name?: string;
+}): Promise<ActionResult<{ id: string }>> {
+  const currentUser = await getCurrentSessionUser();
+  if (currentUser.role !== 'admin') {
+    return { ok: false, error: 'Chỉ quản trị viên mới có thể tạo tài khoản quản trị.' };
+  }
+
+  const emailLower = String(input?.email || '').trim().toLowerCase();
+  const password = String(input?.password || '');
+  const name = String(input?.name || 'Quản trị viên mới').trim();
+
+  if (!emailLower || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
+    return { ok: false, error: 'Vui lòng nhập địa chỉ email hợp lệ.' };
+  }
+  if (password.length < 8) {
+    return { ok: false, error: 'Mật khẩu quản trị viên cần có ít nhất 8 ký tự.' };
+  }
+
+  const existing = await sql`
+    SELECT id FROM users WHERE LOWER(email) = ${emailLower} LIMIT 1
+  `;
+  if (existing.length > 0) {
+    return { ok: false, error: 'Email này đã tồn tại trong hệ thống.' };
+  }
+
+  const newId = `adm-${Date.now()}`;
+  await sql`
+    INSERT INTO users (
+      id, email, password_hash, role, name, company_area,
+      is_profile_completed, email_verified, active
+    )
+    VALUES (
+      ${newId}, ${emailLower}, ${password}, 'admin', ${name}, 'TP. Hồ Chí Minh',
+      TRUE, TRUE, TRUE
+    )
+  `;
+
+  return { ok: true, data: { id: newId } };
 }
 
 export async function updateReviewAction(input: {
@@ -1384,6 +1487,11 @@ export async function updateReviewAction(input: {
   visibility?: 'hidden' | 'visible';
   action?: 'delete';
 }): Promise<ActionResult> {
+  const currentUser = await getCurrentSessionUser();
+  if (currentUser.role !== 'admin') {
+    return { ok: false, error: 'Chỉ quản trị viên mới có quyền kiểm duyệt đánh giá.' };
+  }
+
   const reviewRows = await sql`
     SELECT * FROM reviews WHERE id = ${input.reviewId} LIMIT 1
   `;
