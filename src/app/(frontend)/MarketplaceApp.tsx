@@ -157,6 +157,7 @@ const PAGE_STORAGE_KEY = 'shiftly_current_page'
 const SEARCH_HISTORY_KEY = 'shiftly_search_history_v1'
 const MAX_ATTACHMENT_BYTES = 1.5 * 1024 * 1024
 const JOBS_PER_PAGE = 6
+const GUEST_JOBS_PER_PAGE = 6
 
 type PersistedSession = {
   email: string
@@ -1184,8 +1185,10 @@ function FindJobs({
   const [selectedShifts, setSelectedShifts] = useState<string[]>([])
   const [sortOrder, setSortOrder] = useState<'recommended' | 'newest' | 'oldest'>('recommended')
   const [currentPage, setCurrentPage] = useState(1)
+  const [guestPage, setGuestPage] = useState(1)
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null)
+  const guestJobsSectionRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     try {
@@ -1257,6 +1260,7 @@ function FindJobs({
     setAppliedLocation(nextLocation)
     setShowDropdown(false)
     setCurrentPage(1)
+    setGuestPage(1)
     if (clean) {
       saveHistoryKeyword(clean)
     }
@@ -1453,6 +1457,29 @@ function FindJobs({
     sortOrder,
   ])
 
+  const sortedGuestJobs = useMemo(() => {
+    const baseList =
+      appliedQuery || appliedLocation !== 'Tất cả tỉnh / thành phố' || selectedCategories.length > 0
+        ? filtered
+        : jobs
+    return [...baseList].sort((a, b) => getPostedAgeMinutes(a) - getPostedAgeMinutes(b))
+  }, [filtered, jobs, appliedQuery, appliedLocation, selectedCategories])
+
+  const guestTotalPages = Math.max(1, Math.ceil(sortedGuestJobs.length / GUEST_JOBS_PER_PAGE))
+  const safeGuestPage = Math.min(guestPage, guestTotalPages)
+  const latestGuestJobs = sortedGuestJobs.slice(
+    (safeGuestPage - 1) * GUEST_JOBS_PER_PAGE,
+    safeGuestPage * GUEST_JOBS_PER_PAGE,
+  )
+
+  const handleGuestPageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(guestTotalPages, nextPage))
+    setGuestPage(clamped)
+    if (guestJobsSectionRef.current) {
+      guestJobsSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / JOBS_PER_PAGE))
   const safeCurrentPage = Math.min(currentPage, totalPages)
   const startIndex = (safeCurrentPage - 1) * JOBS_PER_PAGE
@@ -1467,13 +1494,101 @@ function FindJobs({
   const hasDropdownContent =
     matchingHistory.length > 0 || suggestions.length > 0 || draftQuery.trim().length > 0
 
+  const renderJobCard = (job: Job) => {
+    const isSaved = savedJobs.some((saved) => saved.jobId === job.id)
+    return (
+      <article
+        className="job-card"
+        key={job.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          selectJob(job)
+          go('detail')
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            selectJob(job)
+            go('detail')
+          }
+        }}
+        style={{ cursor: 'pointer' }}
+      >
+        <div className="job-topline">
+          <span>{job.company}</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <strong style={{ whiteSpace: 'nowrap' }}>{job.pay}</strong>
+            {canSave && (
+              <button
+                type="button"
+                aria-label={isSaved ? 'Bỏ lưu công việc' : 'Lưu công việc'}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void toggleSaved(job.id)
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  lineHeight: 1.2,
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                  border: isSaved ? '1px solid #114232' : '1px solid #d1dbd5',
+                  background: isSaved ? '#114232' : '#f4f7f5',
+                  color: isSaved ? '#ffffff' : '#114232',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Bookmark size={12} fill={isSaved ? 'currentColor' : 'none'} />
+                <span>{isSaved ? 'Đã lưu' : 'Lưu'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+        <h3>{job.title}</h3>
+        <p>
+          {job.place} · {job.schedule}
+        </p>
+        <div className="job-bottomline">
+          <span className="job-category">{job.category}</span>
+          <small style={{ whiteSpace: 'nowrap' }}>{job.posted || 'Mới đăng'}</small>
+          <button
+            type="button"
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            onClick={(e) => {
+              e.stopPropagation()
+              selectJob(job)
+              go('detail')
+            }}
+          >
+            Xem việc <ArrowRight size={13} />
+          </button>
+        </div>
+      </article>
+    )
+  }
+
   return (
     <main>
       <Hero
-        eyebrow="TÌM CƠ HỘI TIẾP THEO CỦA BẠN"
-        title="Tìm công việc phù hợp với lịch học."
-        copy="Khám phá việc làm bán thời gian đa ngành nghề trên khắp 63 tỉnh thành Việt Nam."
+        eyebrow={auth === 'guest' ? 'KHÁM PHÁ VIỆC LÀM SINH VIÊN' : 'TÌM CƠ HỘI TIẾP THEO CỦA BẠN'}
+        title={
+          auth === 'guest'
+            ? 'Khám phá việc làm và ca làm mới nhất quanh bạn.'
+            : 'Tìm công việc phù hợp với lịch học.'
+        }
+        copy={
+          auth === 'guest'
+            ? 'Tìm kiếm theo vị trí, chọn khu vực tỉnh thành, khám phá ngành nghề và xem các công việc mới nhất.'
+            : 'Khám phá việc làm bán thời gian đa ngành nghề trên khắp 63 tỉnh thành Việt Nam.'
+        }
       />
+
       <section className="search-bar" style={{ position: 'relative' }}>
         <div
           ref={searchBoxRef}
@@ -1499,6 +1614,7 @@ function FindJobs({
                   if (!val.trim()) {
                     setAppliedQuery('')
                     setCurrentPage(1)
+                    setGuestPage(1)
                   }
                 }}
                 onKeyDown={(e) => {
@@ -1520,6 +1636,7 @@ function FindJobs({
                     setAppliedQuery('')
                     setShowDropdown(true)
                     setCurrentPage(1)
+                    setGuestPage(1)
                   }}
                   style={{
                     border: 0,
@@ -1719,7 +1836,13 @@ function FindJobs({
           <select
             value={draftLocation}
             onChange={(e) => {
-              setDraftLocation(e.target.value)
+              const nextLoc = e.target.value
+              setDraftLocation(nextLoc)
+              if (auth === 'guest') {
+                setAppliedLocation(nextLoc)
+                setCurrentPage(1)
+                setGuestPage(1)
+              }
             }}
           >
             {locations.map((item) => (
@@ -1733,292 +1856,446 @@ function FindJobs({
           <Search size={15} /> Tìm việc
         </button>
       </section>
-      <section className="market-grid">
-        <Filters
-          selectedCategories={selectedCategories}
-          setSelectedCategories={(updater) => {
-            setSelectedCategories(updater)
-            setCurrentPage(1)
-          }}
-          minPay={minPay}
-          setMinPay={(v) => {
-            setMinPay(v)
-            setCurrentPage(1)
-          }}
-          maxPay={maxPay}
-          setMaxPay={(v) => {
-            setMaxPay(v)
-            setCurrentPage(1)
-          }}
-          payUnit={payUnit}
-          setPayUnit={(v) => {
-            setPayUnit(v)
-            setCurrentPage(1)
-          }}
-          selectedDays={selectedDays}
-          setSelectedDays={(updater) => {
-            setSelectedDays(updater)
-            setCurrentPage(1)
-          }}
-          startTime={startTime}
-          setStartTime={(v) => {
-            setStartTime(v)
-            setCurrentPage(1)
-          }}
-          endTime={endTime}
-          setEndTime={(v) => {
-            setEndTime(v)
-            setCurrentPage(1)
-          }}
-          selectedShifts={selectedShifts}
-          setSelectedShifts={(updater) => {
-            setSelectedShifts(updater)
-            setCurrentPage(1)
-          }}
-          onResetAll={() => {
-            setDraftQuery('')
-            setAppliedQuery('')
-            setDraftLocation('Tất cả tỉnh / thành phố')
-            setAppliedLocation('Tất cả tỉnh / thành phố')
-            setShowDropdown(false)
-            setSelectedCategories([])
-            setMinPay('')
-            setMaxPay('')
-            setPayUnit('all')
-            setSelectedDays([])
-            setStartTime('')
-            setEndTime('')
-            setSelectedShifts([])
-            setSortOrder('recommended')
-            setCurrentPage(1)
-          }}
-        />
-        <div className="job-results">
-          <div className="results-heading">
-            <h2>
-              {appliedQuery
-                ? `${filtered.length} kết quả cho "${appliedQuery}"`
-                : `${filtered.length} việc làm`}
-              {appliedLocation !== 'Tất cả tỉnh / thành phố'
-                ? ` tại ${appliedLocation}`
-                : !appliedQuery
-                  ? ' trên toàn quốc'
-                  : ''}
-            </h2>
-            <label
+
+      {auth === 'guest' ? (
+        <>
+          <section
+            className="white-card"
+            style={{
+              marginTop: '18px',
+              padding: '20px 22px',
+            }}
+          >
+            <div
               style={{
-                display: 'inline-flex',
+                display: 'flex',
                 alignItems: 'center',
-                gap: '6px',
-                fontSize: '13.5px',
-                color: '#4c5953',
-                cursor: 'pointer',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginBottom: '12px',
               }}
             >
-              <span>Sắp xếp:</span>
-              <select
-                value={sortOrder}
-                onChange={(e) => {
-                  setSortOrder(e.target.value as 'recommended' | 'newest' | 'oldest')
-                  setCurrentPage(1)
-                }}
-                style={{
-                  border: '1px solid #d5ddd8',
-                  borderRadius: '8px',
-                  padding: '5px 10px',
-                  fontSize: '13.5px',
-                  fontWeight: 700,
-                  color: '#114232',
-                  backgroundColor: '#ffffff',
-                  cursor: 'pointer',
-                }}
-              >
-                <option value="recommended">Đề xuất</option>
-                <option value="newest">Mới nhất</option>
-                <option value="oldest">Lâu hơn</option>
-              </select>
-            </label>
-          </div>
-          <div className="job-list">
-            {paginatedJobs.map((job) => {
-              const isSaved = savedJobs.some((saved) => saved.jobId === job.id)
-              return (
-                <article className="job-card" key={job.id}>
-                  <div className="job-topline">
-                    <span>{job.company}</span>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                      <strong>{job.pay}</strong>
-                      {canSave && (
-                        <button
-                          type="button"
-                          aria-label={isSaved ? 'Bỏ lưu công việc' : 'Lưu công việc'}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void toggleSaved(job.id)
-                          }}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '4px 10px',
-                            borderRadius: '999px',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            lineHeight: 1.2,
-                            cursor: 'pointer',
-                            border: isSaved ? '1px solid #114232' : '1px solid #d1dbd5',
-                            background: isSaved ? '#114232' : '#f4f7f5',
-                            color: isSaved ? '#ffffff' : '#114232',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          <Bookmark size={12} fill={isSaved ? 'currentColor' : 'none'} />
-                          <span>{isSaved ? 'Đã lưu' : 'Lưu'}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <h3>{job.title}</h3>
-                  <p>
-                    {job.place} · {job.schedule}
-                  </p>
-                  <div className="job-bottomline">
-                    <span className="job-category">{job.category}</span>
-                    <small>{job.posted}</small>
-                    <button
-                      onClick={() => {
-                        selectJob(job)
-                        go('detail')
-                      }}
-                    >
-                      Xem việc <ArrowRight size={13} />
-                    </button>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-          {!filtered.length && (
-            <div className="empty-result">
-              Không tìm thấy công việc phù hợp với bộ lọc hiện tại.
+              <div>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    letterSpacing: '0.12em',
+                    color: '#185f43',
+                    display: 'block',
+                  }}
+                >
+                  KHÁM PHÁ VIỆC LÀM
+                </span>
+                <h2 style={{ margin: '4px 0 0', fontSize: '18px', color: '#123d2e' }}>
+                  Chọn ngành nghề để xem ngay việc làm phù hợp
+                </h2>
+              </div>
+              {selectedCategories.length > 0 && (
+                <button
+                  type="button"
+                  className="text-link"
+                  style={{ padding: 0 }}
+                  onClick={() => {
+                    setSelectedCategories([])
+                    setCurrentPage(1)
+                    setGuestPage(1)
+                  }}
+                >
+                  Hiển thị tất cả ngành nghề
+                </button>
+              )}
             </div>
-          )}
-          {filtered.length > 0 && totalPages > 1 && (
-            <nav aria-label="Phân trang công việc" className="pagination-bar">
-              <button
-                type="button"
-                disabled={safeCurrentPage === 1}
-                onClick={() => handlePageChange(safeCurrentPage - 1)}
-              >
-                ← Trước
-              </button>
 
-              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => {
-                const isActive = pageNum === safeCurrentPage
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {jobCategories.map((cat) => {
+                const isAll = cat === 'Tất cả ngành nghề'
+                const isSelected = isAll
+                  ? selectedCategories.length === 0
+                  : selectedCategories.includes(cat)
+                const count = isAll
+                  ? jobs.length
+                  : jobs.filter((j) => j.category === cat).length
+
                 return (
                   <button
-                    key={pageNum}
+                    key={cat}
                     type="button"
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => handlePageChange(pageNum)}
+                    onClick={() => {
+                      if (isAll) {
+                        setSelectedCategories([])
+                      } else {
+                        setSelectedCategories((prev) =>
+                          prev.includes(cat)
+                            ? prev.filter((item) => item !== cat)
+                            : [...prev, cat],
+                        )
+                      }
+                      setCurrentPage(1)
+                      setGuestPage(1)
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      borderRadius: '999px',
+                      border: isSelected ? '1px solid #114232' : '1px solid #d5ddd8',
+                      backgroundColor: isSelected ? '#114232' : '#f5f8f6',
+                      color: isSelected ? '#ffffff' : '#173a2e',
+                      fontSize: '13px',
+                      fontWeight: isSelected ? 700 : 500,
+                      cursor: 'pointer',
+                    }}
                   >
-                    {pageNum}
+                    <span>{cat}</span>
+                    <span
+                      style={{
+                        fontSize: '11.5px',
+                        padding: '1px 6px',
+                        borderRadius: '999px',
+                        backgroundColor: isSelected
+                          ? 'rgba(215, 238, 155, 0.22)'
+                          : '#e7eee9',
+                        color: isSelected ? '#d7ee9b' : '#4c5d55',
+                      }}
+                    >
+                      {count}
+                    </span>
                   </button>
                 )
               })}
+            </div>
+          </section>
 
-              <button
-                type="button"
-                disabled={safeCurrentPage === totalPages}
-                onClick={() => handlePageChange(safeCurrentPage + 1)}
-              >
-                Sau →
-              </button>
-            </nav>
-          )}
-        </div>
-        <aside className="right-rail">
-          <div className="profile-promo">
-            {auth === 'student' && !hasCV ? (
-              <>
-                <span>
-                  HỒ SƠ ỨNG TUYỂN.
-                  <br />
-                  SẴN SÀNG NGAY.
+          <section
+            ref={guestJobsSectionRef}
+            style={{ marginTop: '24px', scrollMarginTop: '88px' }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                marginBottom: '12px',
+              }}
+            >
+              <div>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    letterSpacing: '0.12em',
+                    color: '#185f43',
+                    display: 'block',
+                  }}
+                >
+                  CẬP NHẬT LIÊN TỤC · {sortedGuestJobs.length} VIỆC LÀM
                 </span>
-                <h2>
-                  Bạn chưa có CV.
-                  <br />
-                  Hãy tạo ngay.
+                <h2 style={{ margin: '4px 0 0', fontSize: '19px', color: '#123d2e' }}>
+                  Công việc mới nhất
+                  {appliedLocation !== 'Tất cả tỉnh / thành phố'
+                    ? ` tại ${appliedLocation}`
+                    : ''}
+                  {selectedCategories.length === 1 ? ` · ${selectedCategories[0]}` : ''}
                 </h2>
-                <p>
-                  Cập nhật thông tin cá nhân và tải lên CV (PDF, JPG, PNG) để ứng tuyển nhanh chỉ
-                  với một lần chạm.
-                </p>
-                <button onClick={() => go('profile')}>
-                  Tạo CV ngay <ArrowRight size={14} />
-                </button>
-              </>
-            ) : auth === 'student' && hasCV ? (
+              </div>
+              <span style={{ fontSize: '13px', color: '#6b7972' }}>
+                Trang {safeGuestPage}/{guestTotalPages} · Bấm vào thẻ công việc để xem chi tiết
+              </span>
+            </div>
+
+            {latestGuestJobs.length > 0 ? (
               <>
-                <span>
-                  HỒ SƠ ĐÃ SẴN SÀNG.
-                  <br />
-                  ỨNG TUYỂN NHANH.
-                </span>
-                <h2>
-                  CV của bạn
-                  <br />
-                  đã được lưu.
-                </h2>
-                <p>
-                  Tệp hiện tại: <strong>{cvName || 'Hồ sơ sinh viên'}</strong>. Bạn có thể chọn
-                  việc làm phù hợp và nộp đơn ngay.
-                </p>
-                <button onClick={() => go('profile')}>
-                  Cập nhật hồ sơ <ArrowRight size={14} />
-                </button>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+                    gap: '14px',
+                  }}
+                >
+                  {latestGuestJobs.map(renderJobCard)}
+                </div>
+
+                {guestTotalPages > 1 && (
+                  <nav
+                    aria-label="Phân trang công việc mới nhất"
+                    className="pagination-bar"
+                    style={{ marginTop: '20px' }}
+                  >
+                    <button
+                      type="button"
+                      disabled={safeGuestPage === 1}
+                      onClick={() => handleGuestPageChange(safeGuestPage - 1)}
+                    >
+                      ← Trước
+                    </button>
+
+                    {Array.from({ length: guestTotalPages }, (_, idx) => idx + 1).map((pageNum) => {
+                      const isActive = pageNum === safeGuestPage
+                      return (
+                        <button
+                          key={pageNum}
+                          type="button"
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => handleGuestPageChange(pageNum)}
+                        >
+                          {pageNum}
+                        </button>
+                      )
+                    })}
+
+                    <button
+                      type="button"
+                      disabled={safeGuestPage === guestTotalPages}
+                      onClick={() => handleGuestPageChange(safeGuestPage + 1)}
+                    >
+                      Sau →
+                    </button>
+                  </nav>
+                )}
               </>
             ) : (
-              <>
-                <span>
-                  CA LÀM NHỎ.
-                  <br />
-                  CƠ HỘI LỚN.
-                </span>
-                <h2>
-                  Lịch của bạn.
-                  <br />
-                  Trải nghiệm của bạn.
-                </h2>
-                <p>
-                  Đa dạng ngành nghề từ dịch vụ, giáo dục đến truyền thông, sự kiện — linh hoạt theo
-                  buổi học.
-                </p>
-                <button onClick={() => go('login')}>
-                  Ứng tuyển <ArrowRight size={14} />
+              <div className="empty-result">
+                Không tìm thấy công việc phù hợp với tìm kiếm hoặc khu vực đã chọn.
+              </div>
+            )}
+          </section>
+        </>
+      ) : (
+        <section className="market-grid">
+          <Filters
+            selectedCategories={selectedCategories}
+            setSelectedCategories={(updater) => {
+              setSelectedCategories(updater)
+              setCurrentPage(1)
+            }}
+            minPay={minPay}
+            setMinPay={(v) => {
+              setMinPay(v)
+              setCurrentPage(1)
+            }}
+            maxPay={maxPay}
+            setMaxPay={(v) => {
+              setMaxPay(v)
+              setCurrentPage(1)
+            }}
+            payUnit={payUnit}
+            setPayUnit={(v) => {
+              setPayUnit(v)
+              setCurrentPage(1)
+            }}
+            selectedDays={selectedDays}
+            setSelectedDays={(updater) => {
+              setSelectedDays(updater)
+              setCurrentPage(1)
+            }}
+            startTime={startTime}
+            setStartTime={(v) => {
+              setStartTime(v)
+              setCurrentPage(1)
+            }}
+            endTime={endTime}
+            setEndTime={(v) => {
+              setEndTime(v)
+              setCurrentPage(1)
+            }}
+            selectedShifts={selectedShifts}
+            setSelectedShifts={(updater) => {
+              setSelectedShifts(updater)
+              setCurrentPage(1)
+            }}
+            onResetAll={() => {
+              setDraftQuery('')
+              setAppliedQuery('')
+              setDraftLocation('Tất cả tỉnh / thành phố')
+              setAppliedLocation('Tất cả tỉnh / thành phố')
+              setShowDropdown(false)
+              setSelectedCategories([])
+              setMinPay('')
+              setMaxPay('')
+              setPayUnit('all')
+              setSelectedDays([])
+              setStartTime('')
+              setEndTime('')
+              setSelectedShifts([])
+              setSortOrder('recommended')
+              setCurrentPage(1)
+              setGuestPage(1)
+            }}
+          />
+          <div className="job-results">
+            <div className="results-heading">
+              <h2>
+                {appliedQuery
+                  ? `${filtered.length} kết quả cho "${appliedQuery}"`
+                  : `${filtered.length} việc làm`}
+                {appliedLocation !== 'Tất cả tỉnh / thành phố'
+                  ? ` tại ${appliedLocation}`
+                  : !appliedQuery
+                    ? ' trên toàn quốc'
+                    : ''}
+              </h2>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '13.5px',
+                  color: '#4c5953',
+                  cursor: 'pointer',
+                }}
+              >
+                <span>Sắp xếp:</span>
+                <select
+                  value={sortOrder}
+                  onChange={(e) => {
+                    setSortOrder(e.target.value as 'recommended' | 'newest' | 'oldest')
+                    setCurrentPage(1)
+                  }}
+                  style={{
+                    border: '1px solid #d5ddd8',
+                    borderRadius: '8px',
+                    padding: '5px 10px',
+                    fontSize: '13.5px',
+                    fontWeight: 700,
+                    color: '#114232',
+                    backgroundColor: '#ffffff',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <option value="recommended">Đề xuất</option>
+                  <option value="newest">Mới nhất</option>
+                  <option value="oldest">Lâu hơn</option>
+                </select>
+              </label>
+            </div>
+            <div className="job-list">{paginatedJobs.map(renderJobCard)}</div>
+            {!filtered.length && (
+              <div className="empty-result">
+                Không tìm thấy công việc phù hợp với bộ lọc hiện tại.
+              </div>
+            )}
+            {filtered.length > 0 && totalPages > 1 && (
+              <nav aria-label="Phân trang công việc" className="pagination-bar">
+                <button
+                  type="button"
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => handlePageChange(safeCurrentPage - 1)}
+                >
+                  ← Trước
                 </button>
-              </>
+
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => {
+                  const isActive = pageNum === safeCurrentPage
+                  return (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => handlePageChange(pageNum)}
+                    >
+                      {pageNum}
+                    </button>
+                  )
+                })}
+
+                <button
+                  type="button"
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => handlePageChange(safeCurrentPage + 1)}
+                >
+                  Sau →
+                </button>
+              </nav>
             )}
           </div>
-          <div className="steps-card">
-            <h2>Một khởi đầu tốt hơn</h2>
-            {[
-              ['01', 'Ứng tuyển tự tin', 'Thêm CV hoặc ảnh hồ sơ và lời giới thiệu ngắn.'],
-              ['02', 'Luôn được cập nhật', 'Nhận thông báo khi có phản hồi.'],
-              ['03', 'Xây dựng uy tín', 'Nhận đánh giá sau mỗi công việc.'],
-            ].map(([n, t, c]) => (
-              <div className="step" key={n}>
-                <strong>{n}</strong>
-                <div>
-                  <h3>{t}</h3>
-                  <p>{c}</p>
+          <aside className="right-rail">
+            <div className="profile-promo">
+              {auth === 'student' && !hasCV ? (
+                <>
+                  <span>
+                    HỒ SƠ ỨNG TUYỂN.
+                    <br />
+                    SẴN SÀNG NGAY.
+                  </span>
+                  <h2>
+                    Bạn chưa có CV.
+                    <br />
+                    Hãy tạo ngay.
+                  </h2>
+                  <p>
+                    Cập nhật thông tin cá nhân và tải lên CV (PDF, JPG, PNG) để ứng tuyển nhanh chỉ
+                    với một lần chạm.
+                  </p>
+                  <button onClick={() => go('profile')}>
+                    Tạo CV ngay <ArrowRight size={14} />
+                  </button>
+                </>
+              ) : auth === 'student' && hasCV ? (
+                <>
+                  <span>
+                    HỒ SƠ ĐÃ SẴN SÀNG.
+                    <br />
+                    ỨNG TUYỂN NHANH.
+                  </span>
+                  <h2>
+                    CV của bạn
+                    <br />
+                    đã được lưu.
+                  </h2>
+                  <p>
+                    Tệp hiện tại: <strong>{cvName || 'Hồ sơ sinh viên'}</strong>. Bạn có thể chọn
+                    việc làm phù hợp và nộp đơn ngay.
+                  </p>
+                  <button onClick={() => go('profile')}>
+                    Cập nhật hồ sơ <ArrowRight size={14} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>
+                    CA LÀM NHỎ.
+                    <br />
+                    CƠ HỘI LỚN.
+                  </span>
+                  <h2>
+                    Lịch của bạn.
+                    <br />
+                    Trải nghiệm của bạn.
+                  </h2>
+                  <p>
+                    Đa dạng ngành nghề từ dịch vụ, giáo dục đến truyền thông, sự kiện — linh hoạt
+                    theo buổi học.
+                  </p>
+                  <button onClick={() => go('login')}>
+                    Ứng tuyển <ArrowRight size={14} />
+                  </button>
+                </>
+              )}
+            </div>
+            <div className="steps-card">
+              <h2>Một khởi đầu tốt hơn</h2>
+              {[
+                ['01', 'Ứng tuyển tự tin', 'Thêm CV hoặc ảnh hồ sơ và lời giới thiệu ngắn.'],
+                ['02', 'Luôn được cập nhật', 'Nhận thông báo khi có phản hồi.'],
+                ['03', 'Xây dựng uy tín', 'Nhận đánh giá sau mỗi công việc.'],
+              ].map(([n, t, c]) => (
+                <div className="step" key={n}>
+                  <strong>{n}</strong>
+                  <div>
+                    <h3>{t}</h3>
+                    <p>{c}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        </aside>
-      </section>
+              ))}
+            </div>
+          </aside>
+        </section>
+      )}
     </main>
   )
 }
@@ -2815,9 +3092,18 @@ function JobDetail({
                   return
                 }
 
+                const rawData: unknown = result.data
+                const createdId =
+                  rawData &&
+                  typeof rawData === 'object' &&
+                  'id' in rawData &&
+                  typeof (rawData as { id?: unknown }).id === 'string'
+                    ? (rawData as { id: string }).id
+                    : `app-${Date.now()}`
+
                 setApplications((currentApps) => [
                   {
-                    id: `app-${Date.now()}`,
+                    id: createdId,
                     jobId: job.id,
                     title: job.title,
                     company: job.company,
