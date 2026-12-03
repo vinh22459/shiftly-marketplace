@@ -30,7 +30,7 @@
     "**/*.mts",
     "**/*.ts",
     "**/*.tsx"
-  ],
+, "src/app/(frontend)/.figma/make/[asset]/route.ts"  ],
   "exclude": [
     "node_modules"
   ]

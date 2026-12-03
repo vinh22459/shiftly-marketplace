@@ -30,6 +30,7 @@ import {
   getMarketplaceSessionAction,
   createJobAction,
   createAdminAction,
+  deleteJobAction,
   loginAction,
   logoutAction,
   signupAction,
@@ -5663,7 +5664,6 @@ function Admin({
     return Array.from(byId.values())
   })
   const [reviews, setReviews] = useState(initialReviews)
-  const [inspectedJob, setInspectedJob] = useState<AdminJobRow | null>(null)
 
   useEffect(() => setUserList(initialUsers), [initialUsers])
   useEffect(() => setPendingJobs(initialJobs), [initialJobs])
@@ -5713,6 +5713,7 @@ function Admin({
     window.setTimeout(() => setNotice(''), 2400)
   }
 
+  // Từ chối hoặc Gỡ tin -> chuyển sang mục "Đã ẩn / Từ chối" (status = 'rejected')
   const handleDecision = async (jobId: string, status: 'approved' | 'rejected') => {
     const result = await moderateJobAction({ jobId, status })
     if (!result.ok) {
@@ -5723,29 +5724,24 @@ function Admin({
     setManagedJobs((current) =>
       current.map((item) => (item.id === jobId ? { ...item, status } : item)),
     )
-    if (inspectedJob?.id === jobId) {
-      setInspectedJob((curr) => (curr ? { ...curr, status } : null))
-    }
     flash(
       status === 'approved'
-        ? 'Đã duyệt tin tuyển dụng và cập nhật danh sách việc làm.'
-        : 'Đã từ chối và gỡ tin khỏi hàng chờ kiểm duyệt.',
+        ? 'Đã duyệt tin tuyển dụng và chuyển sang mục Đã duyệt.'
+        : 'Đã chuyển tin sang mục Đã ẩn / Từ chối.',
     )
     await refreshJobs()
   }
 
+  // Xóa -> xóa hẳn tin khỏi hệ thống
   const handleDeleteJob = async (jobId: string) => {
-    const result = await moderateJobAction({ jobId, status: 'rejected' })
+    const result = await deleteJobAction(jobId)
     if (!result.ok) {
       flash(result.error)
       return
     }
     setManagedJobs((current) => current.filter((item) => item.id !== jobId))
     setPendingJobs((current) => current.filter((item) => item.id !== jobId))
-    if (inspectedJob?.id === jobId) {
-      setInspectedJob(null)
-    }
-    flash('Đã gỡ/xóa tin tuyển dụng khỏi hệ thống.')
+    flash('Đã xóa tin khỏi hệ thống.')
     await refreshJobs()
   }
 
@@ -5753,20 +5749,19 @@ function Admin({
     const q = jobSearch.trim().toLowerCase()
     return managedJobs.filter((job) => {
       const normalizedStatus = (job.status || '').toLowerCase()
+      const isPending = normalizedStatus === 'pending' || normalizedStatus.includes('chờ')
+      const isRejected =
+        normalizedStatus === 'rejected' ||
+        normalizedStatus === 'paused' ||
+        normalizedStatus.includes('từ chối') ||
+        normalizedStatus.includes('ẩn')
+
       const matchesTab =
         jobFilter === 'all' ||
-        (jobFilter === 'pending' &&
-          (normalizedStatus === 'pending' || normalizedStatus.includes('chờ'))) ||
-        (jobFilter === 'approved' &&
-          (normalizedStatus === 'approved' ||
-            normalizedStatus === 'recruiting' ||
-            normalizedStatus === 'filled' ||
-            normalizedStatus === 'completed' ||
-            normalizedStatus.includes('duyệt'))) ||
-        (jobFilter === 'rejected' &&
-          (normalizedStatus === 'rejected' ||
-            normalizedStatus === 'paused' ||
-            normalizedStatus.includes('từ chối')))
+        (jobFilter === 'pending' && isPending) ||
+        (jobFilter === 'approved' && !isPending && !isRejected) ||
+        (jobFilter === 'rejected' && isRejected)
+
       const matchesText =
         !q ||
         `${job.title} ${job.company} ${job.category || ''} ${job.place || ''}`
@@ -5898,42 +5893,6 @@ function Admin({
           </div>
         </div>
 
-        {inspectedJob && (
-          <div className="white-card" style={{ marginBottom: '1rem', border: '1px solid #d1d5db' }}>
-            <div className="card-heading">
-              <div>
-                <small>{inspectedJob.company}</small>
-                <h3>Chi tiết tin: {inspectedJob.title}</h3>
-              </div>
-              <button onClick={() => setInspectedJob(null)}>Đóng xem trước</button>
-            </div>
-            <p>
-              <strong>Mức lương:</strong> {inspectedJob.pay} · <strong>Ngành nghề:</strong>{' '}
-              {inspectedJob.category || 'Đa ngành nghề'} · <strong>Địa điểm:</strong>{' '}
-              {inspectedJob.place || 'Việt Nam'}
-            </p>
-            <p>
-              <strong>Lịch làm việc:</strong> {inspectedJob.schedule || 'Linh hoạt'}
-            </p>
-            <p>
-              <strong>Mô tả công việc:</strong>{' '}
-              {inspectedJob.description || 'Chưa cung cấp mô tả chi tiết.'}
-            </p>
-            <p>
-              <strong>Yêu cầu ứng viên:</strong>{' '}
-              {inspectedJob.requirements || 'Chưa cung cấp yêu cầu cụ thể.'}
-            </p>
-            <div className="moderation-actions">
-              <button onClick={() => void handleDecision(inspectedJob.id, 'rejected')}>
-                Từ chối
-              </button>
-              <button onClick={() => void handleDecision(inspectedJob.id, 'approved')}>
-                Duyệt tin
-              </button>
-            </div>
-          </div>
-        )}
-
         {!pendingJobs.length ? (
           <div className="empty-result">
             Hiện không có tin tuyển dụng nào đang chờ kiểm duyệt.
@@ -5947,15 +5906,17 @@ function Admin({
                   <h3>{job.title}</h3>
                   <p>
                     {job.pay} · {job.category || 'Đa ngành nghề'} · {job.place || 'Việt Nam'}
+                    {job.schedule ? ` · ${job.schedule}` : ''}
                   </p>
+                  {job.description && <p>{job.description}</p>}
                 </div>
                 <span className="status review">{job.status}</span>
                 <div className="moderation-actions">
-                  <button onClick={() => setInspectedJob(job)}>
-                    <Eye size={14} /> Xem chi tiết
-                  </button>
                   <button onClick={() => void handleDecision(job.id, 'rejected')}>Từ chối</button>
                   <button onClick={() => void handleDecision(job.id, 'approved')}>Duyệt tin</button>
+                  <button onClick={() => void handleDeleteJob(job.id)}>
+                    <Trash2 size={14} /> Xóa
+                  </button>
                 </div>
               </article>
             ))}
@@ -5967,9 +5928,7 @@ function Admin({
         <div className="card-heading">
           <div>
             <h2>Quản lý việc làm</h2>
-            <p>
-              Quản lý toàn bộ {managedJobs.length} tin tuyển dụng trên hệ thống
-            </p>
+            <p>Quản lý toàn bộ {managedJobs.length} tin tuyển dụng trên hệ thống</p>
           </div>
           <button type="button" onClick={() => void refreshJobs()}>
             Làm mới danh sách
@@ -6034,7 +5993,11 @@ function Admin({
             {filteredManagedJobs.map((job) => {
               const st = (job.status || '').toLowerCase()
               const isPending = st === 'pending' || st.includes('chờ')
-              const isRejected = st === 'rejected' || st === 'paused' || st.includes('từ chối')
+              const isRejected =
+                st === 'rejected' ||
+                st === 'paused' ||
+                st.includes('từ chối') ||
+                st.includes('ẩn')
               const statusBadgeLabel = isPending
                 ? 'Chờ duyệt'
                 : isRejected
@@ -6053,22 +6016,11 @@ function Admin({
                       {job.pay} · {job.place || 'Việt Nam'}
                       {job.schedule ? ` · ${job.schedule}` : ''}
                     </p>
+                    {job.description && <p>{job.description}</p>}
                   </div>
                   <span className={`status ${statusBadgeClass}`}>{statusBadgeLabel}</span>
                   <div className="moderation-actions">
-                    <button onClick={() => setInspectedJob(job)}>
-                      <Eye size={14} /> Chi tiết
-                    </button>
-                    {!isPending && (
-                      <button
-                        onClick={() =>
-                          void handleDecision(job.id, isRejected ? 'approved' : 'rejected')
-                        }
-                      >
-                        {isRejected ? 'Duyệt lại' : 'Ẩn tin'}
-                      </button>
-                    )}
-                    {isPending && (
+                    {isPending ? (
                       <>
                         <button onClick={() => void handleDecision(job.id, 'rejected')}>
                           Từ chối
@@ -6077,9 +6029,17 @@ function Admin({
                           Duyệt tin
                         </button>
                       </>
+                    ) : isRejected ? (
+                      <button onClick={() => void handleDecision(job.id, 'approved')}>
+                        Duyệt lại
+                      </button>
+                    ) : (
+                      <button onClick={() => void handleDecision(job.id, 'rejected')}>
+                        Gỡ tin
+                      </button>
                     )}
                     <button onClick={() => void handleDeleteJob(job.id)}>
-                      <Trash2 size={14} /> Gỡ tin
+                      <Trash2 size={14} /> Xóa
                     </button>
                   </div>
                 </article>
@@ -6188,7 +6148,7 @@ function Admin({
     ],
     'admin-jobs': [
       'Quản lý & kiểm duyệt việc làm.',
-      'Theo dõi toàn bộ tin tuyển dụng, xem chi tiết, duyệt/ẩn hoặc gỡ tin trên hệ thống.',
+      'Theo dõi toàn bộ tin tuyển dụng, duyệt/ẩn hoặc gỡ tin trên hệ thống.',
     ],
     'admin-reviews': [
       'Duy trì cộng đồng công bằng.',
@@ -6239,7 +6199,6 @@ function Admin({
               <div key={job.id}>
                 <h3>{job.title}</h3>
                 <p>{job.company}</p>
-                <button onClick={() => setInspectedJob(job)}>Xem chi tiết →</button>
               </div>
             ))}
           </aside>
